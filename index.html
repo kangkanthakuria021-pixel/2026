@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask Anything</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #e9eef5;
+    --panel: #ffffff;
+    --ink: #172036;
+    --muted: #66708a;
+    --accent: #2b3fd6;
+    --accent-ink: #ffffff;
+    --user: #dfe5ff;
+    --line: #d3dae6;
+    --danger: #c23b3b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #121826;
+      --panel: #1b2336;
+      --ink: #e8ecf6;
+      --muted: #94a0bb;
+      --accent: #7d8cff;
+      --accent-ink: #10152a;
+      --user: #29345a;
+      --line: #2c3650;
+      --danger: #ff8a8a;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "Bricolage Grotesque", system-ui, sans-serif;
+    display: flex;
+    justify-content: center;
+  }
+  .app {
+    width: 100%;
+    max-width: 760px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    padding: 16px;
+    gap: 12px;
+  }
+  header { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  h1 { font-size: 1.9rem; font-weight: 800; margin: 0; letter-spacing: -0.02em; }
+  .tools { display: flex; gap: 8px; }
+  .tools button {
+    background: none; border: 1px solid var(--line); color: var(--muted);
+    border-radius: 999px; padding: 6px 12px; font: inherit; font-size: .85rem; cursor: pointer;
+  }
+  .tools button[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
+  #log {
+    flex: 1; overflow-y: auto; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 20px; padding: 18px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .empty { margin: auto; text-align: center; color: var(--muted); max-width: 30ch; line-height: 1.4; }
+  .msg { max-width: 85%; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .msg.user { align-self: flex-end; background: var(--user); padding: 10px 14px; border-radius: 16px 16px 4px 16px; }
+  .msg.bot { align-self: flex-start; }
+  .msg.err { color: var(--danger); }
+  .msg.pending { color: var(--muted); }
+  form { display: flex; gap: 10px; align-items: center; }
+  #text {
+    flex: 1; min-width: 0; font: inherit; color: var(--ink); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 999px; padding: 14px 18px; outline: none;
+  }
+  #text:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .send {
+    font: inherit; font-weight: 600; border: 0; border-radius: 999px; padding: 14px 20px;
+    background: var(--ink); color: var(--bg); cursor: pointer; flex: none;
+  }
+  .mic {
+    width: 56px; height: 56px; border-radius: 50%; border: 0; cursor: pointer;
+    background: var(--accent); color: var(--accent-ink); display: grid; place-items: center;
+    flex: none; position: relative;
+  }
+  .mic svg { width: 24px; height: 24px; fill: currentColor; }
+  .mic.listening::after {
+    content: ""; position: absolute; inset: -6px; border-radius: 50%;
+    border: 2px solid var(--accent); animation: ring 1.2s ease-out infinite;
+  }
+  @keyframes ring { from { transform: scale(.9); opacity: 1; } to { transform: scale(1.3); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .mic.listening::after { animation: none; } }
+  dialog {
+    background: var(--panel); color: var(--ink); border: 1px solid var(--line);
+    border-radius: 20px; padding: 22px; max-width: 420px; width: calc(100% - 32px);
+  }
+  dialog::backdrop { background: rgba(10,14,25,.5); }
+  dialog h2 { margin: 0 0 8px; font-size: 1.2rem; }
+  dialog p { color: var(--muted); font-size: .9rem; line-height: 1.45; margin: 0 0 12px; }
+  dialog input {
+    width: 100%; font: inherit; color: var(--ink); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin-bottom: 14px;
+  }
+  dialog .row { display: flex; justify-content: flex-end; gap: 8px; }
+  dialog button { font: inherit; border-radius: 999px; padding: 8px 16px; cursor: pointer; border: 1px solid var(--line); background: none; color: var(--ink); }
+  dialog button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+</style>
+</head>
+<body>
+<main class="app">
+  <header>
+    <h1>Ask anything</h1>
+    <div class="tools">
+      <button id="speakToggle" aria-pressed="true" type="button">Read answers aloud</button>
+      <button id="keyBtn" type="button">API key</button>
+    </div>
+  </header>
+
+  <section id="log" aria-live="polite">
+    <div class="empty" id="empty">Type a question or tap the microphone and speak.</div>
+  </section>
+
+  <form id="form">
+    <button class="mic" id="mic" type="button" aria-label="Speak your question">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a4 4 0 0 0 4-4V6a4 4 0 0 0-8 0v5a4 4 0 0 0 4 4Zm6-4a6 6 0 0 1-12 0H4a8 8 0 0 0 7 7.93V22h2v-3.07A8 8 0 0 0 20 11h-2Z"/></svg>
+    </button>
+    <input id="text" type="text" placeholder="Ask a question" autocomplete="off" aria-label="Your question">
+    <button class="send" type="submit">Send</button>
+  </form>
+</main>
+
+<dialog id="keyDialog">
+  <h2>Gemini API key</h2>
+  <p>Get a free key at aistudio.google.com/apikey. It is saved only in this browser.</p>
+  <input id="keyInput" type="password" placeholder="Paste your API key" autocomplete="off">
+  <div class="row">
+    <button type="button" id="keyCancel">Cancel</button>
+    <button type="button" class="primary" id="keySave">Save key</button>
+  </div>
+</dialog>
+
+<script>
+  const MODEL = "gemini-3.8-flash";
+  const API_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
+  const INSTRUCTION = "You are a helpful voice assistant. Answer clearly and briefly in plain text, without markdown, so your answers sound natural when read aloud. User question: ";
+
+  const log = document.getElementById("log");
+  const empty = document.getElementById("empty");
+  const form = document.getElementById("form");
+  const textInput = document.getElementById("text");
+  const micBtn = document.getElementById("mic");
+  const speakToggle = document.getElementById("speakToggle");
+  const keyDialog = document.getElementById("keyDialog");
+  const keyInput = document.getElementById("keyInput");
+
+  let previousId = null;
+  let speakAnswers = true;
+  let busy = false;
+  let memoryKey = "";
+
+  function getKey() {
+    try { return localStorage.getItem("gemini_key") || memoryKey; } catch (e) { return memoryKey; }
+  }
+  function setKey(k) {
+    memoryKey = k;
+    try { localStorage.setItem("gemini_key", k); } catch (e) {}
+  }
+
+  function addMsg(text, cls) {
+    if (empty && empty.parentNode) empty.remove();
+    const el = document.createElement("div");
+    el.className = "msg " + cls;
+    el.textContent = text;
+    log.appendChild(el);
+    log.scrollTop = log.scrollHeight;
+    return el;
+  }
+
+  function extractText(data) {
+    if (typeof data.output_text === "string" && data.output_text.trim()) return data.output_text.trim();
+    const parts = [];
+    function walk(node) {
+      if (!node || typeof node !== "object") return;
+      if (Array.isArray(node)) { node.forEach(walk); return; }
+      if (node.type === "text" && typeof node.text === "string") parts.push(node.text);
+      Object.values(node).forEach(walk);
+    }
+    walk(data.steps || data.outputs || data.output || data);
+    return parts.join("").trim();
+  }
+
+  async function ask(question) {
+    question = question.trim();
+    if (!question || busy) return;
+    const key = getKey();
+    if (!key) { keyDialog.showModal(); return; }
+
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    addMsg(question, "user");
+    const pending = addMsg("Thinking...", "bot pending");
+    busy = true;
+
+    try {
+      const body = {
+        model: MODEL,
+        input: previousId ? question : INSTRUCTION + question
+      };
+      if (previousId) body.previous_interaction_id = previousId;
+
+      const res = await fetch(API_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify(body)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error((data && data.error && data.error.message) || "Request failed (" + res.status + ")");
+
+      const answer = extractText(data);
+      if (!answer) throw new Error("The model returned no answer. Try rephrasing your question.");
+      if (data.id) previousId = data.id;
+
+      pending.className = "msg bot";
+      pending.textContent = answer;
+      speak(answer);
+    } catch (err) {
+      pending.className = "msg bot err";
+      pending.textContent = err.message;
+    } finally {
+      busy = false;
+      log.scrollTop = log.scrollHeight;
+    }
+  }
+
+  function speak(text) {
+    if (!speakAnswers || !("speechSynthesis" in window)) return;
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = navigator.language || "en-US";
+    speechSynthesis.speak(u);
+  }
+
+  form.addEventListener("submit", function (e) {
+    e.preventDefault();
+    const q = textInput.value;
+    textInput.value = "";
+    ask(q);
+  });
+
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  let recognizer = null;
+  if (!SR) {
+    micBtn.disabled = true;
+    micBtn.title = "Voice input isn't supported in this browser. Try Chrome or Edge.";
+  } else {
+    recognizer = new SR();
+    recognizer.lang = navigator.language || "en-US";
+    recognizer.interimResults = true;
+    recognizer.continuous = false;
+    recognizer.onstart = function () { micBtn.classList.add("listening"); };
+    recognizer.onend = function () { micBtn.classList.remove("listening"); };
+    recognizer.onerror = function (e) {
+      micBtn.classList.remove("listening");
+      if (e.error === "not-allowed") addMsg("Microphone access is blocked. Allow it in your browser's site settings.", "bot err");
+    };
+    recognizer.onresult = function (e) {
+      let transcript = "", final = false;
+      for (const r of e.results) { transcript += r[0].transcript; if (r.isFinal) final = true; }
+      textInput.value = transcript;
+      if (final) { textInput.value = ""; ask(transcript); }
+    };
+    micBtn.addEventListener("click", function () {
+      if (window.speechSynthesis) speechSynthesis.cancel();
+      if (micBtn.classList.contains("listening")) recognizer.stop(); else recognizer.start();
+    });
+  }
+
+  speakToggle.addEventListener("click", function () {
+    speakAnswers = !speakAnswers;
+    speakToggle.setAttribute("aria-pressed", speakAnswers);
+    if (!speakAnswers && window.speechSynthesis) speechSynthesis.cancel();
+  });
+  document.getElementById("keyBtn").addEventListener("click", function () {
+    keyInput.value = getKey();
+    keyDialog.showModal();
+  });
+  document.getElementById("keyCancel").addEventListener("click", function () { keyDialog.close(); });
+  document.getElementById("keySave").addEventListener("click", function () {
+    const k = keyInput.value.trim();
+    if (k) setKey(k);
+    keyDialog.close();
+  });
+
+  if (!getKey()) keyDialog.showModal();
+</script>
+</body>
+</html>
